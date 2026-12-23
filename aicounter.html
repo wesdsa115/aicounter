@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ObjectCounter AI</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #f87171;
+      --success: #34d399;
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+
+    .card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* Settings toggle */
+    .settings-toggle {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .settings-body {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .settings-body.hidden {
+      display: none;
+    }
+
+    label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="password"],
+    input[type="text"],
+    select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--surface-2);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+
+    .btn-small {
+      background: var(--surface-2);
+      color: var(--text);
+      border: none;
+      border-radius: 10px;
+      padding: 0 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .key-status {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .key-status.ok {
+      color: var(--success);
+    }
+
+    /* Camera Viewport */
+    .viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: #020617;
+      border-radius: var(--radius);
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    video, img#preview {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    img#preview.hidden, video.hidden {
+      display: none;
+    }
+
+    .placeholder {
+      text-align: center;
+      color: var(--muted);
+      padding: 20px;
+      font-size: 0.9rem;
+    }
+
+    .scan-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      z-index: 10;
+    }
+
+    .scan-overlay.hidden {
+      display: none;
+    }
+
+    .spinner {
+      width: 42px;
+      height: 42px;
+      border: 4px solid rgba(56, 189, 248, 0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Controls */
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .btn-icon {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-icon:active {
+      transform: scale(0.97);
+    }
+
+    .shutter {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: var(--text);
+      border: 5px solid var(--accent);
+      cursor: pointer;
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.2);
+      transition: transform 0.1s ease;
+    }
+
+    .shutter:active {
+      transform: scale(0.92);
+    }
+
+    .shutter:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Results */
+    .result-card.hidden {
+      display: none;
+    }
+
+    .count-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .count-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .count-number {
+      font-size: 2.5rem;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1;
+    }
+
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .pill {
+      background: var(--bg);
+      border: 1px solid var(--surface-2);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.82rem;
+    }
+
+    .pill strong {
+      color: var(--accent);
+      margin-left: 4px;
+    }
+
+    .summary {
+      font-size: 0.88rem;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+
+    .error-box {
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      color: var(--danger);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.85rem;
+      line-height: 1.4;
+    }
+
+    .error-box.hidden {
+      display: none;
+    }
+
+    .retake-btn {
+      width: 100%;
+      margin-top: 10px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: none;
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>ObjectCounter AI</h1>
+      <span class="badge">BYOK</span>
+    </header>
+
+    <!-- API Key Settings (saved locally on your phone) -->
+    <div class="card">
+      <button class="settings-toggle" id="settingsToggle" type="button">
+        <span>API Key & Model Settings</span>
+        <span id="toggleArrow">▾</span>
+      </button>
+      <div class="settings-body" id="settingsBody">
+        <div>
+          <label for="apiKeyInput">Any open AI API Key (stored only in this browser)</label>
+          <div class="input-row">
+            <input type="password" id="apiKeyInput" placeholder=" " autocomplete="off" />
+            <button type="button" class="btn-small" id="toggleKeyBtn">Show</button>
+            <button type="button" class="btn-small" id="saveKeyBtn">Save</button>
+          </div>
+          <div class="key-status" id="keyStatus">No key saved yet.</div>
+        </div>
+        <div>
+          <label for="modelSelect">Vision Model</label>
+          <select id="modelSelect">
+            <option value="deepseek-v4.1-flash:free">deepseek-v4.1-flash</option>
+            <option value="mimo-v2.6-flash:free">mimo-v2.6-flash</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error Banner -->
+    <div class="error-box hidden" id="errorBox"></div>
+
+    <!-- Camera / Image Preview -->
+    <div class="viewport">
+      <video id="video" autoplay playsinline muted></video>
+      <img id="preview" class="hidden" alt="Captured preview" />
+      <div class="placeholder hidden" id="camPlaceholder">
+        Camera unavailable.<br />Use the <strong>Upload</strong> button below.
+      </div>
+      <div class="scan-overlay hidden" id="scanOverlay">
+        <div class="spinner"></div>
+        <span style="font-size: 0.9rem; font-weight: 600;">Counting objects…</span>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <button type="button" class="btn-icon" id="uploadBtn">Upload</button>
+      <button type="button" class="shutter" id="captureBtn" aria-label="Capture Photo"></button>
+      <button type="button" class="btn-icon" id="switchBtn">Flip</button>
+      <input type="file" id="fileInput" accept="image/*" />
+    </div>
+
+    <!-- Results Card -->
+    <div class="card result-card hidden" id="resultCard">
+      <div class="count-row">
+        <span class="count-label">Total Objects</span>
+        <span class="count-number" id="totalCount">0</span>
+      </div>
+      <div class="pills" id="breakdownPills"></div>
+      <p class="summary" id="sceneSummary"></p>
+      <button type="button" class="retake-btn" id="retakeBtn">Take Another Photo</button>
+    </div>
+  </div>
+
+  <canvas id="canvas" style="display: none;"></canvas>
+
+  <script>
+    const STORAGE_KEY = "open_ai_api_key";
+    const STORAGE_MODEL = "open_ai_model";
+
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const toggleKeyBtn = document.getElementById("toggleKeyBtn");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const keyStatus = document.getElementById("keyStatus");
+    const modelSelect = document.getElementById("modelSelect");
+    const settingsToggle = document.getElementById("settingsToggle");
+    const settingsBody = document.getElementById("settingsBody");
+    const toggleArrow = document.getElementById("toggleArrow");
+
+    const video = document.getElementById("video");
+    const preview = document.getElementById("preview");
+    const canvas = document.getElementById("canvas");
+    const camPlaceholder = document.getElementById("camPlaceholder");
+    const scanOverlay = document.getElementById("scanOverlay");
+    const errorBox = document.getElementById("errorBox");
+
+    const captureBtn = document.getElementById("captureBtn");
+    const switchBtn = document.getElementById("switchBtn");
+    const uploadBtn = document.getElementById("uploadBtn");
+    const fileInput = document.getElementById("fileInput");
+
+    const resultCard = document.getElementById("resultCard");
+    const totalCountEl = document.getElementById("totalCount");
+    const breakdownPills = document.getElementById("breakdownPills");
+    const sceneSummary = document.getElementById("sceneSummary");
+    const retakeBtn = document.getElementById("retakeBtn");
+
+    let currentStream = null;
+    let facingMode = "environment"; // rear camera by default
+
+    // --- Settings / BYOK Persistence ---
+    function loadSettings() {
+      const savedKey = localStorage.getItem(STORAGE_KEY) || "";
+      const savedModel = localStorage.getItem(STORAGE_MODEL);
+      if (savedKey) {
+        apiKeyInput.value = savedKey;
+        keyStatus.textContent = "API key saved on this device.";
+        keyStatus.classList.add("ok");
+        settingsBody.classList.add("hidden");
+        toggleArrow.textContent = "▸";
+      }
+      if (savedModel) {
+        modelSelect.value = savedModel;
+      }
+    }
+
+    settingsToggle.addEventListener("click", () => {
+      const isHidden = settingsBody.classList.toggle("hidden");
+      toggleArrow.textContent = isHidden ? "▸" : "▾";
+    });
+
+    toggleKeyBtn.addEventListener("click", () => {
+      const isPass = apiKeyInput.type === "password";
+      apiKeyInput.type = isPass ? "text" : "password";
+      toggleKeyBtn.textContent = isPass ? "Hide" : "Show";
+    });
+
+    saveKeyBtn.addEventListener("click", () => {
+      const key = apiKeyInput.value.trim();
+      if (!key) {
+        localStorage.removeItem(STORAGE_KEY);
+        keyStatus.textContent = "Key cleared from this device.";
+        keyStatus.classList.remove("ok");
+        return;
+      }
+      localStorage.setItem(STORAGE_KEY, key);
+      keyStatus.textContent = "API key saved on this device.";
+      keyStatus.classList.add("ok");
+      hideError();
+      settingsBody.classList.add("hidden");
+      toggleArrow.textContent = "▸";
+    });
+
+    modelSelect.addEventListener("change", () => {
+      localStorage.setItem(STORAGE_MODEL, modelSelect.value);
+    });
+
+    // --- Helpers ---
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.remove("hidden");
+    }
+
+    function hideError() {
+      errorBox.classList.add("hidden");
+    }
+
+    // --- Camera Management ---
+    async function startCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach((t) => t.stop());
+      }
+      preview.classList.add("hidden");
+      video.classList.remove("hidden");
+      camPlaceholder.classList.add("hidden");
+
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode } },
+          audio: false,
+        });
+        video.srcObject = currentStream;
+      } catch (err) {
+        video.classList.add("hidden");
+        camPlaceholder.classList.remove("hidden");
+      }
+    }
+
+    switchBtn.addEventListener("click", () => {
+      facingMode = facingMode === "environment" ? "user" : "environment";
+      startCamera();
+    });
+
+    // --- Capture & Upload ---
+    captureBtn.addEventListener("click", async () => {
+      if (!video.srcObject) {
+        fileInput.click();
+        return;
+      }
+      const maxDim = 1024;
+      let w = video.videoWidth || 640;
+      let h = video.videoHeight || 480;
+      if (w > maxDim || h > maxDim) {
+        const scale = maxDim / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d").drawImage(video, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      showPreviewAndAnalyze(dataUrl);
+    });
+
+    uploadBtn.addEventListener("click", () => fileInput.click());
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        showPreviewAndAnalyze(reader.result);
+      };
+      reader.readAsDataURL(file);
+      fileInput.value = "";
+    });
+
+    retakeBtn.addEventListener("click", () => {
+      resultCard.classList.add("hidden");
+      hideError();
+      startCamera();
+    });
+
+    // --- open AI Vision Request ---
+    async function showPreviewAndAnalyze(dataUrl) {
+      hideError();
+      resultCard.classList.add("hidden");
+
+      preview.src = dataUrl;
+      preview.classList.remove("hidden");
+      video.classList.add("hidden");
+      camPlaceholder.classList.add("hidden");
+
+      const apiKey = (localStorage.getItem(STORAGE_KEY) || apiKeyInput.value).trim();
+      if (!apiKey) {
+        settingsBody.classList.remove("hidden");
+        toggleArrow.textContent = "▾";
+        showError("Please enter and save your open AI API key first.");
+        return;
+      }
+
+      scanOverlay.classList.remove("hidden");
+      captureBtn.disabled = true;
+
+      try {
+        const res = await fetch("https://tokenharbor.ai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: modelSelect.value,
+            response_format: { type: "json_object" },
+            temperature: 0.1,
+            messages: [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: 'Count all distinct visible objects in this photo. Return strictly valid JSON with this exact schema: {"totalCount": number, "breakdown": [{"label": string, "count": number}], "summary": string}.',
+                  },
+                  {
+                    type: "image_url",
+                    image_url: { url: dataUrl },
+                  },
+                ],
+              },
+            ],
+          }),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`open AI error (${res.status}): ${errText.slice(0, 180)}`);
+        }
+
+        const data = await res.json();
+        const rawContent = data.choices?.[0]?.message?.content || "{}";
+        const parsed = JSON.parse(rawContent);
+
+        renderResult(parsed);
+      } catch (err) {
+        showError(err.message || "Failed to analyze image.");
+      } finally {
+        scanOverlay.classList.add("hidden");
+        captureBtn.disabled = false;
+      }
+    }
+
+    function renderResult(result) {
+      totalCountEl.textContent = result.totalCount ?? 0;
+      breakdownPills.innerHTML = "";
+      if (Array.isArray(result.breakdown)) {
+        result.breakdown.forEach((item) => {
+          const pill = document.createElement("span");
+          pill.className = "pill";
+          pill.innerHTML = `${escapeHtml(item.label || "item")}<strong>${item.count ?? 0}</strong>`;
+          breakdownPills.appendChild(pill);
+        });
+      }
+      sceneSummary.textContent = result.summary || "";
+      resultCard.classList.remove("hidden");
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      }[m]));
+    }
+
+    loadSettings();
+    startCamera();
+  </script>
+</body>
+</html>
