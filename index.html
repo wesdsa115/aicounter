@@ -183,6 +183,11 @@
       display: none;
     }
 
+    .placeholder span {
+      display: block;
+      margin-bottom: 4px;
+    }
+
     .scan-overlay {
       position: absolute;
       inset: 0;
@@ -384,7 +389,8 @@
       <video id="video" autoplay playsinline muted></video>
       <img id="preview" class="hidden" alt="Captured preview" />
       <div class="placeholder hidden" id="camPlaceholder">
-        Camera unavailable.<br />Use the <strong>Upload</strong> button below.
+        <span id="camMessage">Camera is off.</span>
+        <button type="button" class="retake-btn" id="enableCamBtn">Open Camera</button>
       </div>
       <div class="scan-overlay hidden" id="scanOverlay">
         <div class="spinner"></div>
@@ -431,6 +437,8 @@
     const preview = document.getElementById("preview");
     const canvas = document.getElementById("canvas");
     const camPlaceholder = document.getElementById("camPlaceholder");
+    const camMessage = document.getElementById("camMessage");
+    const enableCamBtn = document.getElementById("enableCamBtn");
     const scanOverlay = document.getElementById("scanOverlay");
     const errorBox = document.getElementById("errorBox");
 
@@ -522,9 +530,17 @@
         video.srcObject = currentStream;
       } catch (err) {
         video.classList.add("hidden");
+        camMessage.textContent =
+          err && err.name === "NotAllowedError"
+            ? "Camera access is blocked. Allow camera for this site in your browser settings, then tap Open Camera. You can also use Upload."
+            : "Camera is not available. Tap Open Camera to try again, or use Upload.";
         camPlaceholder.classList.remove("hidden");
       }
     }
+
+    enableCamBtn.addEventListener("click", () => {
+      startCamera();
+    });
 
     switchBtn.addEventListener("click", () => {
       facingMode = facingMode === "environment" ? "user" : "environment";
