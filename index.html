@@ -161,14 +161,14 @@
       justify-content: center;
     }
 
-    img#preview {
+    video, img#preview {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
     }
 
-    img#preview.hidden {
+    img#preview.hidden, video.hidden {
       display: none;
     }
 
@@ -390,10 +390,11 @@
 
     <!-- Camera / Image Preview -->
     <div class="viewport">
+      <video id="video" class="hidden" autoplay playsinline muted></video>
       <img id="preview" class="hidden" alt="Captured preview" />
       <div class="placeholder" id="startPlaceholder">
-        <span>Take a photo or upload an image to count objects.</span>
-        <button type="button" class="retake-btn" id="startPhotoBtn">Take Photo</button>
+        <span id="startMessage">Tap to open the camera preview, or upload an image.</span>
+        <button type="button" class="retake-btn" id="startCamBtn">Show Camera Preview</button>
       </div>
       <div class="scan-overlay hidden" id="scanOverlay">
         <div class="spinner"></div>
@@ -406,7 +407,6 @@
       <button type="button" class="btn-icon" id="uploadBtn">Upload</button>
       <button type="button" class="shutter" id="captureBtn" aria-label="Take Photo"></button>
       <input type="file" id="fileInput" accept="image/*" />
-      <input type="file" id="cameraInput" accept="image/*" capture="environment" />
     </div>
 
     <!-- Results Card -->
@@ -436,17 +436,18 @@
     const settingsBody = document.getElementById("settingsBody");
     const toggleArrow = document.getElementById("toggleArrow");
 
-        const preview = document.getElementById("preview");
+        const video = document.getElementById("video");
+    const preview = document.getElementById("preview");
     const canvas = document.getElementById("canvas");
     const startPlaceholder = document.getElementById("startPlaceholder");
-    const startPhotoBtn = document.getElementById("startPhotoBtn");
+    const startMessage = document.getElementById("startMessage");
+    const startCamBtn = document.getElementById("startCamBtn");
     const scanOverlay = document.getElementById("scanOverlay");
     const errorBox = document.getElementById("errorBox");
 
     const captureBtn = document.getElementById("captureBtn");
     const uploadBtn = document.getElementById("uploadBtn");
     const fileInput = document.getElementById("fileInput");
-    const cameraInput = document.getElementById("cameraInput");
 
     const resultCard = document.getElementById("resultCard");
     const totalCountEl = document.getElementById("totalCount");
@@ -455,6 +456,9 @@
     const retakeBtn = document.getElementById("retakeBtn");
 
     let lastDataUrl = null;
+    let currentStream = null;
+    let facingMode = "environment"; // rear camera by default
+    const START_HINT = "Tap to open the camera preview, or upload an image.";
 
     // --- Settings / BYOK Persistence ---
     function loadSettings() {
@@ -516,15 +520,56 @@
       errorBox.classList.add("hidden");
     }
 
-    // --- Start View ---
+    // --- Camera Preview ---
+    function stopCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach((t) => t.stop());
+        currentStream = null;
+      }
+      video.srcObject = null;
+      video.classList.add("hidden");
+    }
+
     function showStart() {
+      stopCamera();
       preview.classList.add("hidden");
       preview.removeAttribute("src");
+      startMessage.textContent = START_HINT;
       startPlaceholder.classList.remove("hidden");
       resultCard.classList.add("hidden");
       hideError();
       lastDataUrl = null;
     }
+
+    async function startCamera() {
+      stopCamera();
+      lastDataUrl = null;
+      hideError();
+      resultCard.classList.add("hidden");
+      preview.classList.add("hidden");
+      startMessage.textContent = "Opening camera…";
+      startPlaceholder.classList.remove("hidden");
+
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode } },
+          audio: false,
+        });
+        video.srcObject = currentStream;
+        video.classList.remove("hidden");
+        startPlaceholder.classList.add("hidden");
+      } catch (err) {
+        video.classList.add("hidden");
+        startMessage.textContent =
+          err && err.name === "NotAllowedError"
+            ? "Camera access is blocked. Allow camera for this site in your browser settings, then tap Show Camera Preview again."
+            : "Camera is not available. You can upload an image instead.";
+        startCamBtn.textContent = "Show Camera Preview";
+        startPlaceholder.classList.remove("hidden");
+      }
+    }
+
+    startCamBtn.addEventListener("click", () => startCamera());
 
     // --- Capture & Upload ---
     function drawToJpeg(source, srcW, srcH) {
@@ -558,8 +603,14 @@
       });
     }
 
-    captureBtn.addEventListener("click", () => cameraInput.click());
-    startPhotoBtn.addEventListener("click", () => cameraInput.click());
+    captureBtn.addEventListener("click", () => {
+      if (!video.srcObject) {
+        startCamera();
+        return;
+      }
+      const dataUrl = drawToJpeg(video, video.videoWidth || 640, video.videoHeight || 480);
+      showPreviewAndAnalyze(dataUrl);
+    });
 
     uploadBtn.addEventListener("click", () => fileInput.click());
 
@@ -576,7 +627,6 @@
     }
 
     fileInput.addEventListener("change", () => handlePickedFile(fileInput));
-    cameraInput.addEventListener("change", () => handlePickedFile(cameraInput));
 
     retakeBtn.addEventListener("click", () => showStart());
 
@@ -586,6 +636,7 @@
       resultCard.classList.add("hidden");
 
       lastDataUrl = dataUrl;
+      stopCamera();
       preview.src = dataUrl;
       preview.classList.remove("hidden");
       startPlaceholder.classList.add("hidden");
