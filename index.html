@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ObjectCounter AI</title>
   <style>
     :root {
@@ -354,7 +354,7 @@
       </button>
       <div class="settings-body" id="settingsBody">
         <div>
-          <label for="apiKeyInput">Any open AI API Key (stored only in this browser)</label>
+          <label for="apiKeyInput">Token Harbor API Key (stored only in this browser)</label>
           <div class="input-row">
             <input type="password" id="apiKeyInput" placeholder=" " autocomplete="off" />
             <button type="button" class="btn-small" id="toggleKeyBtn">Show</button>
@@ -528,14 +528,10 @@
     });
 
     // --- Capture & Upload ---
-    captureBtn.addEventListener("click", async () => {
-      if (!video.srcObject) {
-        fileInput.click();
-        return;
-      }
+    function drawToJpeg(source, srcW, srcH) {
       const maxDim = 1024;
-      let w = video.videoWidth || 640;
-      let h = video.videoHeight || 480;
+      let w = srcW;
+      let h = srcH;
       if (w > maxDim || h > maxDim) {
         const scale = maxDim / Math.max(w, h);
         w = Math.round(w * scale);
@@ -543,22 +539,47 @@
       }
       canvas.width = w;
       canvas.height = h;
-      canvas.getContext("2d").drawImage(video, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      canvas.getContext("2d").drawImage(source, 0, 0, w, h);
+      return canvas.toDataURL("image/jpeg", 0.85);
+    }
+
+    function loadImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          resolve(img);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error("Could not read this image file."));
+        };
+        img.src = url;
+      });
+    }
+
+    captureBtn.addEventListener("click", async () => {
+      if (!video.srcObject) {
+        fileInput.click();
+        return;
+      }
+      const dataUrl = drawToJpeg(video, video.videoWidth || 640, video.videoHeight || 480);
       showPreviewAndAnalyze(dataUrl);
     });
 
     uploadBtn.addEventListener("click", () => fileInput.click());
 
-    fileInput.addEventListener("change", (e) => {
+    fileInput.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        showPreviewAndAnalyze(reader.result);
-      };
-      reader.readAsDataURL(file);
       fileInput.value = "";
+      try {
+        const img = await loadImageFile(file);
+        showPreviewAndAnalyze(drawToJpeg(img, img.naturalWidth, img.naturalHeight));
+      } catch (err) {
+        showError(err.message || "Could not read this image file.");
+      }
     });
 
     retakeBtn.addEventListener("click", () => {
@@ -581,7 +602,7 @@
       if (!apiKey) {
         settingsBody.classList.remove("hidden");
         toggleArrow.textContent = "▾";
-        showError("Please enter and save your open AI API key first.");
+        showError("Please enter and save your Token Harbor API key first.");
         return;
       }
 
@@ -619,12 +640,12 @@
 
         if (!res.ok) {
           const errText = await res.text();
-          throw new Error(`open AI error (${res.status}): ${errText.slice(0, 180)}`);
+          throw new Error(`Token Harbor error (${res.status}): ${errText.slice(0, 180)}`);
         }
 
         const data = await res.json();
         const rawContent = data.choices?.[0]?.message?.content || "{}";
-        const parsed = JSON.parse(rawContent);
+        const parsed = parseModelJson(rawContent);
 
         renderResult(parsed);
       } catch (err) {
@@ -635,6 +656,22 @@
       }
     }
 
+    function parseModelJson(raw) {
+      let text = String(raw).trim();
+      const fence = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+      if (fence) text = fence[1];
+      try {
+        return JSON.parse(text);
+      } catch (_) {
+        const start = text.indexOf("{");
+        const end = text.lastIndexOf("}");
+        if (start !== -1 && end > start) {
+          return JSON.parse(text.slice(start, end + 1));
+        }
+        throw new Error("The model returned an invalid response. Please try again.");
+      }
+    }
+
     function renderResult(result) {
       totalCountEl.textContent = result.totalCount ?? 0;
       breakdownPills.innerHTML = "";
@@ -642,22 +679,16 @@
         result.breakdown.forEach((item) => {
           const pill = document.createElement("span");
           pill.className = "pill";
-          pill.innerHTML = `${escapeHtml(item.label || "item")}<strong>${item.count ?? 0}</strong>`;
+          const label = document.createElement("span");
+          label.textContent = item.label || "item";
+          const count = document.createElement("strong");
+          count.textContent = item.count ?? 0;
+          pill.append(label, count);
           breakdownPills.appendChild(pill);
         });
       }
       sceneSummary.textContent = result.summary || "";
       resultCard.classList.remove("hidden");
-    }
-
-    function escapeHtml(str) {
-      return String(str).replace(/[&<>"']/g, (m) => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      }[m]));
     }
 
     loadSettings();
