@@ -583,6 +583,7 @@
 
     let lastDataUrl = null;
     let currentStream = null;
+    let cameraRequestId = 0;
     let facingMode = "environment"; // rear camera by default
     const START_HINT = "Tap to open the camera preview, or upload an image.";
 
@@ -648,6 +649,7 @@
 
     // --- Camera Preview ---
     function stopCamera() {
+      cameraRequestId++;
       if (currentStream) {
         currentStream.getTracks().forEach((t) => t.stop());
         currentStream = null;
@@ -669,6 +671,7 @@
 
     async function startCamera() {
       stopCamera();
+      const requestId = cameraRequestId;
       lastDataUrl = null;
       hideError();
       resultCard.classList.add("hidden");
@@ -677,20 +680,30 @@
       startPlaceholder.classList.remove("hidden");
 
       try {
-        currentStream = await navigator.mediaDevices.getUserMedia({
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw { name: "NotSupportedError" };
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: facingMode } },
           audio: false,
         });
-        video.srcObject = currentStream;
+        // Ignore this stream if camera was stopped, flipped, or replaced while waiting.
+        if (requestId !== cameraRequestId) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        currentStream = stream;
+        video.srcObject = stream;
         video.classList.remove("hidden");
         startPlaceholder.classList.add("hidden");
+        video.play().catch(() => {});
       } catch (err) {
+        if (requestId !== cameraRequestId) return;
         video.classList.add("hidden");
         startMessage.textContent =
           err && err.name === "NotAllowedError"
             ? "Camera access is blocked. Allow camera for this site in your browser settings, then tap Show Camera Preview again."
             : "Camera is not available. You can upload an image instead.";
-        startCamBtn.textContent = "Show Camera Preview";
         startPlaceholder.classList.remove("hidden");
       }
     }
