@@ -391,6 +391,7 @@
       <div class="placeholder hidden" id="camPlaceholder">
         <span id="camMessage">Camera is off.</span>
         <button type="button" class="retake-btn" id="enableCamBtn">Open Camera</button>
+        <button type="button" class="retake-btn" id="takePhotoBtn">Take Photo</button>
       </div>
       <div class="scan-overlay hidden" id="scanOverlay">
         <div class="spinner"></div>
@@ -404,6 +405,7 @@
       <button type="button" class="shutter" id="captureBtn" aria-label="Capture Photo"></button>
       <button type="button" class="btn-icon" id="switchBtn">Flip</button>
       <input type="file" id="fileInput" accept="image/*" />
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" />
     </div>
 
     <!-- Results Card -->
@@ -439,6 +441,7 @@
     const camPlaceholder = document.getElementById("camPlaceholder");
     const camMessage = document.getElementById("camMessage");
     const enableCamBtn = document.getElementById("enableCamBtn");
+    const takePhotoBtn = document.getElementById("takePhotoBtn");
     const scanOverlay = document.getElementById("scanOverlay");
     const errorBox = document.getElementById("errorBox");
 
@@ -446,6 +449,7 @@
     const switchBtn = document.getElementById("switchBtn");
     const uploadBtn = document.getElementById("uploadBtn");
     const fileInput = document.getElementById("fileInput");
+    const cameraInput = document.getElementById("cameraInput");
 
     const resultCard = document.getElementById("resultCard");
     const totalCountEl = document.getElementById("totalCount");
@@ -590,17 +594,22 @@
 
     uploadBtn.addEventListener("click", () => fileInput.click());
 
-    fileInput.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
+    async function handlePickedFile(input) {
+      const file = input.files?.[0];
       if (!file) return;
-      fileInput.value = "";
+      input.value = "";
       try {
         const img = await loadImageFile(file);
         showPreviewAndAnalyze(drawToJpeg(img, img.naturalWidth, img.naturalHeight));
       } catch (err) {
         showError(err.message || "Could not read this image file.");
       }
-    });
+    }
+
+    fileInput.addEventListener("change", () => handlePickedFile(fileInput));
+    cameraInput.addEventListener("change", () => handlePickedFile(cameraInput));
+
+    takePhotoBtn.addEventListener("click", () => cameraInput.click());
 
     retakeBtn.addEventListener("click", () => {
       resultCard.classList.add("hidden");
