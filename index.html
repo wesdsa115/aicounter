@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ObjectCounter AI</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="ObjectCounter" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <style>
     :root {
       --bg: #0f172a;
@@ -427,15 +433,47 @@
       padding: 0 14px;
     }
 
-    .ask-answer {
-      font-size: 0.9rem;
-      line-height: 1.45;
-      color: #cbd5e1;
-      white-space: pre-wrap;
+    .ask-chat {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 38dvh;
+      overflow-y: auto;
     }
 
-    .ask-answer.hidden {
+    .ask-chat.hidden {
       display: none;
+    }
+
+    .ask-msg {
+      max-width: 88%;
+      padding: 8px 11px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    .ask-msg.user {
+      align-self: flex-end;
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 600;
+      border-bottom-right-radius: 4px;
+    }
+
+    .ask-msg.bot {
+      align-self: flex-start;
+      background: var(--bg);
+      border: 1px solid var(--surface-2);
+      color: #cbd5e1;
+      border-bottom-left-radius: 4px;
+    }
+
+    .ask-msg.error {
+      border-color: var(--danger);
+      color: var(--danger);
     }
 
     .result-actions {
@@ -534,7 +572,7 @@
         <input type="text" id="askInput" placeholder="Type your question…" autocomplete="off" />
         <button type="button" class="btn-small" id="askSendBtn">Ask</button>
       </div>
-      <p class="ask-answer hidden" id="askAnswer"></p>
+      <div class="ask-chat hidden" id="askChat"></div>
     </div>
   </div>
 
@@ -573,7 +611,7 @@
     const askImage = document.getElementById("askImage");
     const askInput = document.getElementById("askInput");
     const askSendBtn = document.getElementById("askSendBtn");
-    const askAnswer = document.getElementById("askAnswer");
+    const askChat = document.getElementById("askChat");
 
     const resultCard = document.getElementById("resultCard");
     const totalCountEl = document.getElementById("totalCount");
@@ -582,6 +620,7 @@
     const retakeBtn = document.getElementById("retakeBtn");
 
     let lastDataUrl = null;
+    let askHistory = []; // past questions and answers for the current photo
     let currentStream = null;
     let cameraRequestId = 0;
     let facingMode = "environment"; // rear camera by default
@@ -779,10 +818,19 @@
       if (!lastDataUrl) return;
       askImage.src = lastDataUrl;
       askInput.value = "";
-      askAnswer.textContent = "";
-      askAnswer.classList.add("hidden");
       askModal.classList.remove("hidden");
+      askChat.scrollTop = askChat.scrollHeight;
       askInput.focus();
+    }
+
+    function addAskMessage(who, text) {
+      askChat.classList.remove("hidden");
+      const bubble = document.createElement("div");
+      bubble.className = "ask-msg " + (who === "user" ? "user" : "bot");
+      bubble.textContent = text;
+      askChat.appendChild(bubble);
+      askChat.scrollTop = askChat.scrollHeight;
+      return bubble;
     }
 
     function closeAsk() {
@@ -797,7 +845,7 @@
 
     async function askAboutPhoto() {
       const question = askInput.value.trim();
-      if (!question || !lastDataUrl) return;
+      if (!question || !lastDataUrl || askSendBtn.disabled) return;
 
       const apiKey = (localStorage.getItem(STORAGE_KEY) || apiKeyInput.value).trim();
       if (!apiKey) {
@@ -808,9 +856,25 @@
         return;
       }
 
+      askInput.value = "";
+      addAskMessage("user", question);
+      const pending = addAskMessage("bot", "Thinking…");
       askSendBtn.disabled = true;
-      askAnswer.classList.remove("hidden");
-      askAnswer.textContent = "Thinking…";
+
+      const messages = askHistory.map((m) => ({ role: m.role, content: m.content }));
+      messages.push({
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: `Answer this question about the photo in a short, clear way: ${question}`,
+          },
+          {
+            type: "image_url",
+            image_url: { url: lastDataUrl },
+          },
+        ],
+      });
 
       try {
         const res = await fetch("https://tokenharbor.ai/v1/chat/completions", {
@@ -822,21 +886,7 @@
           body: JSON.stringify({
             model: modelSelect.value,
             temperature: 0.2,
-            messages: [
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: `Answer this question about the photo in a short, clear way: ${question}`,
-                  },
-                  {
-                    type: "image_url",
-                    image_url: { url: lastDataUrl },
-                  },
-                ],
-              },
-            ],
+            messages,
           }),
         });
 
@@ -846,12 +896,15 @@
         }
 
         const data = await res.json();
-        const answer = data.choices?.[0]?.message?.content || "";
-        askAnswer.textContent = answer.trim() || "No answer was returned. Please try again.";
+        const answer = (data.choices?.[0]?.message?.content || "").trim() || "No answer was returned. Please try again.";
+        pending.textContent = answer;
+        askHistory.push({ role: "user", content: question }, { role: "assistant", content: answer });
       } catch (err) {
-        askAnswer.textContent = err.message || "Failed to get an answer.";
+        pending.classList.add("error");
+        pending.textContent = err.message || "Failed to get an answer.";
       } finally {
         askSendBtn.disabled = false;
+        askChat.scrollTop = askChat.scrollHeight;
       }
     }
 
@@ -869,6 +922,9 @@
       resultCard.classList.add("hidden");
 
       lastDataUrl = dataUrl;
+      askHistory = [];
+      askChat.innerHTML = "";
+      askChat.classList.add("hidden");
       stopCamera();
       preview.src = dataUrl;
       preview.classList.remove("hidden");
@@ -968,6 +1024,13 @@
     }
 
     loadSettings();
+
+    // Register the service worker so the app can be installed and opened offline.
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
