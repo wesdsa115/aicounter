@@ -222,11 +222,16 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 20px;
+      gap: 12px;
     }
 
     .controls .btn-icon {
-      min-width: 110px;
+      flex: 1;
+      max-width: 120px;
+    }
+
+    .controls .shutter {
+      flex: none;
     }
 
     .btn-icon {
@@ -350,6 +355,98 @@
     input[type="file"] {
       display: none;
     }
+
+    /* Ask window */
+    .ask-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .ask-modal.hidden {
+      display: none;
+    }
+
+    .ask-box {
+      width: 100%;
+      max-width: 440px;
+      max-height: 90dvh;
+      overflow: auto;
+      background: var(--surface);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ask-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .ask-close {
+      width: 32px;
+      height: 32px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: none;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    .ask-image {
+      width: 100%;
+      max-height: 220px;
+      object-fit: contain;
+      border-radius: 10px;
+      background: #020617;
+    }
+
+    .ask-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .ask-row input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .ask-row .btn-small {
+      padding: 0 14px;
+    }
+
+    .ask-answer {
+      font-size: 0.9rem;
+      line-height: 1.45;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+    }
+
+    .ask-answer.hidden {
+      display: none;
+    }
+
+    .result-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .result-actions .retake-btn {
+      flex: 1;
+      width: auto;
+    }
   </style>
 </head>
 <body>
@@ -406,6 +503,7 @@
     <div class="controls">
       <button type="button" class="btn-icon" id="uploadBtn">Upload</button>
       <button type="button" class="shutter" id="captureBtn" aria-label="Take Photo"></button>
+      <button type="button" class="btn-icon" id="switchBtn">Flip</button>
       <input type="file" id="fileInput" accept="image/*" />
     </div>
 
@@ -417,7 +515,26 @@
       </div>
       <div class="pills" id="breakdownPills"></div>
       <p class="summary" id="sceneSummary"></p>
-      <button type="button" class="retake-btn" id="retakeBtn">Take Another Photo</button>
+      <div class="result-actions">
+        <button type="button" class="retake-btn" id="askBtn">Ask</button>
+        <button type="button" class="retake-btn" id="retakeBtn">Take Another Photo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ask Window -->
+  <div class="ask-modal hidden" id="askModal" role="dialog" aria-modal="true" aria-label="Ask about this photo">
+    <div class="ask-box">
+      <div class="ask-head">
+        <span>Ask about this photo</span>
+        <button type="button" class="ask-close" id="askCloseBtn" aria-label="Close">✕</button>
+      </div>
+      <img id="askImage" class="ask-image" alt="Photo to ask about" />
+      <div class="ask-row">
+        <input type="text" id="askInput" placeholder="Type your question…" autocomplete="off" />
+        <button type="button" class="btn-small" id="askSendBtn">Ask</button>
+      </div>
+      <p class="ask-answer hidden" id="askAnswer"></p>
     </div>
   </div>
 
@@ -446,8 +563,17 @@
     const errorBox = document.getElementById("errorBox");
 
     const captureBtn = document.getElementById("captureBtn");
+    const switchBtn = document.getElementById("switchBtn");
     const uploadBtn = document.getElementById("uploadBtn");
     const fileInput = document.getElementById("fileInput");
+
+    const askBtn = document.getElementById("askBtn");
+    const askModal = document.getElementById("askModal");
+    const askCloseBtn = document.getElementById("askCloseBtn");
+    const askImage = document.getElementById("askImage");
+    const askInput = document.getElementById("askInput");
+    const askSendBtn = document.getElementById("askSendBtn");
+    const askAnswer = document.getElementById("askAnswer");
 
     const resultCard = document.getElementById("resultCard");
     const totalCountEl = document.getElementById("totalCount");
@@ -457,6 +583,7 @@
 
     let lastDataUrl = null;
     let currentStream = null;
+    let cameraRequestId = 0;
     let facingMode = "environment"; // rear camera by default
     const START_HINT = "Tap to open the camera preview, or upload an image.";
 
@@ -522,6 +649,7 @@
 
     // --- Camera Preview ---
     function stopCamera() {
+      cameraRequestId++;
       if (currentStream) {
         currentStream.getTracks().forEach((t) => t.stop());
         currentStream = null;
@@ -543,6 +671,7 @@
 
     async function startCamera() {
       stopCamera();
+      const requestId = cameraRequestId;
       lastDataUrl = null;
       hideError();
       resultCard.classList.add("hidden");
@@ -551,25 +680,40 @@
       startPlaceholder.classList.remove("hidden");
 
       try {
-        currentStream = await navigator.mediaDevices.getUserMedia({
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw { name: "NotSupportedError" };
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: facingMode } },
           audio: false,
         });
-        video.srcObject = currentStream;
+        // Ignore this stream if camera was stopped, flipped, or replaced while waiting.
+        if (requestId !== cameraRequestId) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        currentStream = stream;
+        video.srcObject = stream;
         video.classList.remove("hidden");
         startPlaceholder.classList.add("hidden");
+        video.play().catch(() => {});
       } catch (err) {
+        if (requestId !== cameraRequestId) return;
         video.classList.add("hidden");
         startMessage.textContent =
           err && err.name === "NotAllowedError"
             ? "Camera access is blocked. Allow camera for this site in your browser settings, then tap Show Camera Preview again."
             : "Camera is not available. You can upload an image instead.";
-        startCamBtn.textContent = "Show Camera Preview";
         startPlaceholder.classList.remove("hidden");
       }
     }
 
     startCamBtn.addEventListener("click", () => startCamera());
+
+    switchBtn.addEventListener("click", () => {
+      facingMode = facingMode === "environment" ? "user" : "environment";
+      startCamera();
+    });
 
     // --- Capture & Upload ---
     function drawToJpeg(source, srcW, srcH) {
@@ -629,6 +773,95 @@
     fileInput.addEventListener("change", () => handlePickedFile(fileInput));
 
     retakeBtn.addEventListener("click", () => showStart());
+
+    // --- Ask About Photo ---
+    function openAsk() {
+      if (!lastDataUrl) return;
+      askImage.src = lastDataUrl;
+      askInput.value = "";
+      askAnswer.textContent = "";
+      askAnswer.classList.add("hidden");
+      askModal.classList.remove("hidden");
+      askInput.focus();
+    }
+
+    function closeAsk() {
+      askModal.classList.add("hidden");
+    }
+
+    askBtn.addEventListener("click", openAsk);
+    askCloseBtn.addEventListener("click", closeAsk);
+    askModal.addEventListener("click", (e) => {
+      if (e.target === askModal) closeAsk();
+    });
+
+    async function askAboutPhoto() {
+      const question = askInput.value.trim();
+      if (!question || !lastDataUrl) return;
+
+      const apiKey = (localStorage.getItem(STORAGE_KEY) || apiKeyInput.value).trim();
+      if (!apiKey) {
+        closeAsk();
+        settingsBody.classList.remove("hidden");
+        toggleArrow.textContent = "▾";
+        showError("Please enter and save your Token Harbor API key first.");
+        return;
+      }
+
+      askSendBtn.disabled = true;
+      askAnswer.classList.remove("hidden");
+      askAnswer.textContent = "Thinking…";
+
+      try {
+        const res = await fetch("https://tokenharbor.ai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: modelSelect.value,
+            temperature: 0.2,
+            messages: [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: `Answer this question about the photo in a short, clear way: ${question}`,
+                  },
+                  {
+                    type: "image_url",
+                    image_url: { url: lastDataUrl },
+                  },
+                ],
+              },
+            ],
+          }),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`Token Harbor error (${res.status}): ${errText.slice(0, 180)}`);
+        }
+
+        const data = await res.json();
+        const answer = data.choices?.[0]?.message?.content || "";
+        askAnswer.textContent = answer.trim() || "No answer was returned. Please try again.";
+      } catch (err) {
+        askAnswer.textContent = err.message || "Failed to get an answer.";
+      } finally {
+        askSendBtn.disabled = false;
+      }
+    }
+
+    askSendBtn.addEventListener("click", askAboutPhoto);
+    askInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        askAboutPhoto();
+      }
+    });
 
     // --- open AI Vision Request ---
     async function showPreviewAndAnalyze(dataUrl) {
